@@ -59,6 +59,10 @@ const GOOGLE_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 // `OCEAN_GLM_BASE_URL` to reach the Zhipu coding plan or the bigmodel open
 // platform instead.
 const GLM_BASE_URL: &str = "https://api.z.ai/api/coding/paas/v4";
+// Local inference (Ollama or any OpenAI-compatible server — e.g. a Mac Studio on
+// the Tailscale mesh) served over `/v1`. Defaults to the localhost Ollama port;
+// override with `OCEAN_LOCAL_BASE_URL` to point at a remote machine (tailnet).
+const LOCAL_BASE_URL: &str = "http://127.0.0.1:11434/v1";
 
 /// Stable provider identifier used by Ocean runtime components.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +87,10 @@ pub enum ProviderId {
     Glm,
     /// Google Generative AI (Gemini family; v1beta generativelanguage API).
     Google,
+    /// Local inference — Ollama or any OpenAI-compatible `/v1` server (e.g. a Mac
+    /// Studio reachable over the Tailscale mesh). Keyless; base URL from
+    /// `OCEAN_LOCAL_BASE_URL` or the localhost Ollama default.
+    Local,
     OpenAiCompatible,
     Fake,
 }
@@ -100,6 +108,7 @@ impl ProviderId {
             Self::KimiCoding => "kimi-coding",
             Self::Glm => "glm",
             Self::Google => "google",
+            Self::Local => "local",
             Self::OpenAiCompatible => "openai-compatible",
             Self::Fake => "fake",
         }
@@ -132,12 +141,16 @@ impl ProviderId {
             // only GEMINI_API_KEY fails preflight ("missing credential") and
             // Gemini is silently unroutable even though the provider could auth.
             Self::Google => &["OCEAN_GOOGLE_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY"],
+            // Local inference is keyless — Ollama/OpenAI-compatible servers on the
+            // tailnet need no API credential. Missing-credential readiness must not
+            // gate it, so `requires_credential` is false for `Local`, not `Fake` alone.
+            Self::Local => &[],
             Self::Fake => &[],
         }
     }
 
     pub fn requires_credential(&self) -> bool {
-        !matches!(self, Self::Fake)
+        !matches!(self, Self::Fake | Self::Local)
     }
 }
 
@@ -1465,6 +1478,21 @@ fn minimax_base_url(env: &ProviderEnv) -> &str {
     }
 }
 
+/// Resolve the local inference base URL: a non-empty `OCEAN_LOCAL_BASE_URL`
+/// override wins (this is how a remote tailnet peer — e.g. a Mac Studio running
+/// Ollama — is selected), otherwise the localhost Ollama default. Same
+/// blank-is-unset rule as the other base-url resolvers.
+fn local_base_url(env: &ProviderEnv) -> &str {
+    match env
+        .get("OCEAN_LOCAL_BASE_URL")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(override_url) => override_url,
+        None => LOCAL_BASE_URL,
+    }
+}
+
 fn model_for_explicit_provider(
     provider: &str,
     model: &str,
@@ -1592,6 +1620,17 @@ fn model_for_explicit_provider(
             GOOGLE_BASE_URL,
             1_000_000,
             8_192,
+        )),
+        // Local inference: route any model id straight through to the tailnet
+        // Ollama/OpenAI-compatible server. `OCEAN_PROVIDER=local OCEAN_MODEL=xxx`
+        // (plus an optional `OCEAN_LOCAL_BASE_URL`) is how a caller pins the
+        // Mac Studio without hardcoding its model catalogue.
+        "local" | "ollama" | "local-openai" => Ok(model_selection(
+            ProviderId::Local,
+            model,
+            local_base_url(env),
+            128_000,
+            16_384,
         )),
         "openai-compatible" => {
             let base = env.get("OCEAN_OPENAI_BASE_URL").ok_or_else(|| {
@@ -2103,6 +2142,60 @@ mod tests {
                 provider: "openai-compatible".into()
             }
         );
+    }
+
+    #[test]
+    fn local_provider_routes_to_tailnet_base_url_keylessly() {
+        // `OCEAN_PROVIDER=local` + `OCEAN_LOCAL_BASE_URL` pins a remote Ollama
+        // (e.g. a Mac Studio on the Tailscale mesh) with no API credential.
+        let sel = resolve_model_selection(&env(&[
+            ("OCEAN_PROVIDER", "local"),
+            ("OCEAN_MODEL", "qwen4-uncensored:35b-a3b-q4km"),
+            ("OCEAN_LOCAL_BASE_URL", "http://100.113.218.15:11434/v1"),
+        ]))
+        .unwrap();
+        assert_eq!(sel.provider, ProviderId::Local);
+        assert_eq!(sel.model, "qwen4-uncensored:35b-a3b-q4km");
+        assert_eq!(sel.base_url, "http://100.113.218.15:11434/v1");
+
+        // Keyless: no credential is required, and readiness is ok.
+        let config = resolve_provider_config(&env(&[
+            ("OCEAN_PROVIDER", "local"),
+            ("OCEAN_MODEL", "qwen4-uncensored:35b-a3b-q4km"),
+            ("OCEAN_LOCAL_BASE_URL", "http://100.113.218.15:11434/v1"),
+        ]))
+        .unwrap();
+        assert!(config.credential.is_none());
+        assert!(
+            config.readiness().ok,
+            "keyless local provider must be ready"
+        );
+    }
+
+    #[test]
+    fn local_provider_defaults_to_localhost_ollama() {
+        let sel = resolve_model_selection(&env(&[
+            ("OCEAN_PROVIDER", "local"),
+            ("OCEAN_MODEL", "mimo-v2.6:9b-nvfp4"),
+        ]))
+        .unwrap();
+        assert_eq!(sel.provider, ProviderId::Local);
+        assert_eq!(sel.base_url, "http://127.0.0.1:11434/v1");
+
+        // The `ollama` alias routes the same way.
+        let alias = resolve_model_selection(&env(&[
+            ("OCEAN_PROVIDER", "ollama"),
+            ("OCEAN_MODEL", "mimo-v2.6:9b-nvfp4"),
+        ]))
+        .unwrap();
+        assert_eq!(alias.provider, ProviderId::Local);
+        assert_eq!(alias.base_url, "http://127.0.0.1:11434/v1");
+    }
+
+    #[test]
+    fn local_provider_requires_no_credential() {
+        assert!(!ProviderId::Local.requires_credential());
+        assert!(ProviderId::Local.credential_env_names().is_empty());
     }
 
     #[test]
