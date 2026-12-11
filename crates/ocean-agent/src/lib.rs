@@ -3701,6 +3701,7 @@ fn model_from_provider_config(config: &ProviderConfig) -> anyhow::Result<Model> 
         | ProviderId::MiniMax
         | ProviderId::Kimi
         | ProviderId::Glm
+        | ProviderId::Local
         | ProviderId::Fake => {
             let mut model = Model::openai_compat(
                 selection.provider.as_str(),
