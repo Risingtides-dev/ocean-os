@@ -11689,3 +11689,11 @@ area:      [backend]
 
 Added ProviderId::Local, a keyless OpenAI-compatible provider for local inference (Ollama or any `/v1` server, e.g. a Mac Studio on the Tailscale mesh). Routed via `OCEAN_PROVIDER=local` (alias `ollama`/`local-openai`); base URL resolves a non-empty `OCEAN_LOCAL_BASE_URL` first, else the localhost Ollama default (`http://127.0.0.1:11434/v1`). Keyless (`requires_credential: false`, empty `credential_env_names`) so readiness is never gated on a missing API key; Ollama tags pass through verbatim with no compile-time catalogue, matching how the picker omits keyless `fake`/`openai-compatible`. Wired into ocean-agent's OpenAI-compatible arm; three new ocean-providers tests cover tailnet routing, localhost default + alias, and keyless readiness. Live smoke test against the Mac Studio over Tailscale returned a correct completion.
 _________________________________________________________________________________ 22:31 feat/local-inference-provider
+time:      [00:14] [11-12-26]
+agent:     [claude-code], [claude-fable-5-2]
+worktree:  fix/configurable-turn-limit
+type:      [bug report]: Turns stop at 32 rounds with "I stopped after reaching the tool-call limit"
+area:      [backend]
+
+The per-turn round limit was a literal 32 in ocean-agent (`req.max_turns.unwrap_or(32)`), unchanged since May, and nothing in the daemon or TUI sets max_turns, so every TUI turn stopped after 32 model rounds. Default is now 200 (`DEFAULT_MAX_TURNS`); `OCEAN_MAX_TURNS` overrides it (positive integer, anything else falls back to the default); a max_turns on the request still wins. Two parser unit tests added. Only cargo fmt was run locally; CI is the run of record for clippy and tests. cargo-deny is red on this PR as it was on #540 and is not touched here.
+_________________________________________________________________________________ 00:14 fix/configurable-turn-limit
