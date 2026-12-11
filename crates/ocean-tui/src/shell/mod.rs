@@ -15,6 +15,7 @@ mod diff;
 mod editor;
 mod errfmt;
 mod event;
+mod flow_panel;
 mod git;
 mod graph;
 mod herdr;

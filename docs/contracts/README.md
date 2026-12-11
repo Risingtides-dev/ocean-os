@@ -92,7 +92,7 @@ detail `title`.
 
 `session-wire.json` also covers every other daemon route an in-repo consumer
 calls: `POST /v1/agent/sessions` itself (`session_create_route`), `GET
-/health`, `GET /v1/identity` (and its `source` values), `POST /v1/agent/turns`
+/health`, `GET /v1/identity` (and its `source` values), `GET /v1/host`, `POST /v1/agent/turns`
 (its statuses, request and acknowledgement fields, and the `409` busy text the
 TUI matches), the `/v1/agent/events` query fields, `GET /v1/agent/sessions`
 and `GET /v1/agent/sessions/{id}`, the legacy `GET /v1/sessions` and `GET

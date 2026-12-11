@@ -183,7 +183,23 @@ This crate owns the full-screen terminal steering cockpit (`ocean` binary) for i
   envelope, with the undecodable-frame rebaseline kept only as a backstop), an
   instance change, or a cursor discontinuity; it never derives execution
   truth from chat cards or owns orchestration. Terminal nodes remain inspectable
-  until the operator deliberately changes representation. Enter expands the same
+  until the operator deliberately changes representation. The compact rail
+  draws that projection as text (`flow_panel.rs`), never as the spatial graph:
+  an `AGENTS` list with one two-line row per execution (status glyph, label,
+  elapsed; then model alias and the running tool or the status in words),
+  children indented under their parent, live and newest work first, finished
+  rows dim and dropped ten minutes after their last activity unless something
+  under them is still listed. Model, tool and permission-wait come only from
+  live `ToolStarted`/`ToolFinished`/`PermissionWaiting`/`PermissionResolved`/
+  `ModelRerouted` events; a snapshot carries none of them, and Observatory
+  carries no tool arguments or round counts, so the rail never shows either.
+  Below the list a `HOST` card shows load against cores, memory and swap of the
+  daemon's box from `GET /v1/host` (polled every 5 s; red when load exceeds
+  cores or under a tenth of memory is available), and an optional `FACTORY`
+  line shows AgentsWorld working / CI / queued / needs-you counts from
+  `GET <AGENTSWORLD_URL or http://127.0.0.1:4795>/api/v1/live` (every 30 s),
+  hidden whenever that read fails. With no executions the rail shows the host
+  and factory cards instead of a waiting notice. Enter expands the same
   workflow projection into the center graph surface. The renderer keeps all
   authoritative nodes in state, uses immutable execution-id placement, bounds
   only the painted subset with an honest hidden count, and preserves the lower

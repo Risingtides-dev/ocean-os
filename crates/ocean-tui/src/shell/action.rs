@@ -75,6 +75,11 @@ pub enum Action {
     /// Observatory continuity was lost; retain the last graph but mark it stale
     /// until the client obtains a fresh snapshot.
     ObservatoryDisconnected,
+    /// Latest `GET /v1/host` sample of the daemon machine for the FLOW rail;
+    /// `None` when the daemon did not answer one.
+    FlowHost(Option<Box<crate::shell::flow_panel::HostStatus>>),
+    /// Latest AgentsWorld counts for the FLOW rail; `None` hides the line.
+    FlowFactory(Option<crate::shell::flow_panel::FactoryCounts>),
     /// Expand the compact workflow graph from the right rail into the center.
     ExpandWorkflowGraph,
     /// Reader-controlled workflow graph navigation reduced through the Elm loop.

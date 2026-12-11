@@ -682,6 +682,7 @@ GET    /metrics                           Prometheus text (v0.0.4); Content-Type
 
 # Identity (Rooms S0)
 GET    /v1/identity                       who this daemon says its human is — {ok, member_id|null, display_name|null, source: "member.toml"|"env"|"unset"} from <config_dir>/member.toml (member_id = "...", optional display_name = "..."; the dir that holds operator.key and rooms.db) then OCEAN_MEMBER_ID; null when neither is set and NEVER the process user; credential-free; read per request, so writing the file needs no restart. Same file and same rules as ocean-mcp, so a terminal and the desktop app on one box are one person
+GET    /v1/host                           load, memory and swap of the daemon's own box — {ok, available, hostname, cores, load1, load5, load15, mem_total_kb, mem_available_kb, swap_total_kb, swap_free_kb} read from /proc at request time (every number null and available=false where there is no /proc). Credential-free; the TUI FLOW rail draws it
 
 # Coding plans (web identity M3) — every route needs X-Ocean-Operator; a Cookie or foreign Origin is refused
 GET    /v1/auth/providers                 Claude/Codex OAuth status {providers:[{provider, label, kind, status: signed_in|expired|signed_out|unknown, source: auth_file|env|codex_cli|null, expires_at_ms, login}]}; never a token

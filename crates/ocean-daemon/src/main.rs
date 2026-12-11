@@ -121,6 +121,7 @@ mod github;
 /// Bounded fuzzy search over ocean-agent's persisted display transcripts.
 mod history_search;
 /// Daemon-wide refusal of requests addressed to a foreign Host (DNS rebinding).
+mod host;
 mod host_guard;
 mod identity;
 /// Persisted-title and read-projection mutation HTTP adapters.
@@ -765,6 +766,9 @@ fn app_router(origins: BrowserOrigins, hosts: AllowedHosts) -> Router<AppState> 
         // Rooms S0: who this daemon says its human is (member.toml, then
         // OCEAN_MEMBER_ID, never the process user). Credential-free.
         .route("/v1/identity", get(identity::identity))
+        // FLOW rail host card: load, memory and swap of this daemon's box,
+        // read from /proc at request time. Credential-free.
+        .route("/v1/host", get(host::host))
         // Web identity M3: operator-only coding-plan status and login.
         .route("/v1/auth/providers", get(provider_auth::list))
         .route(
@@ -1732,6 +1736,7 @@ fn banner_routes() -> &'static [&'static str] {
         "GET /ready",
         "GET /metrics",
         "GET /v1/identity",
+        "GET /v1/host",
         "GET /v1/auth/providers",
         "POST /v1/auth/providers/{provider}/login",
         "GET /v1/auth/providers/{provider}/login/{attempt_id}",
@@ -15581,6 +15586,10 @@ mod tests {
         };
         assert!(route_handler_body("GET /v1/identity").contains(".to_json()"));
 
+        // GET /v1/host
+        let host_answer = host::sample(None, None, None, None).to_json();
+        assert!(route_handler_body("GET /v1/host").contains(".to_json()"));
+
         // POST /v1/agent/turns
         uses(
             "POST /v1/agent/turns",
@@ -15743,6 +15752,11 @@ mod tests {
                     identity::IdentitySource::Unset,
                 ]
                 .map(identity_source)),
+            },
+            "host": {
+                "route": route("GET /v1/host"),
+                "statuses": route_statuses("GET /v1/host"),
+                "response_fields": value_keys(&host_answer),
             },
             "agent_turn": {
                 "route": route("POST /v1/agent/turns"),
@@ -16087,6 +16101,7 @@ mod tests {
         let name = registered_handler(route);
         let module = |module: &str| -> &'static str {
             match module {
+                "host" => include_str!("host.rs"),
                 "identity" => include_str!("identity.rs"),
                 "model_catalog" => include_str!("model_catalog.rs"),
                 "observatory" => include_str!("observatory.rs"),
@@ -30035,9 +30050,12 @@ mod tests {
         // 144 -> 152: extension Stage A3b (§15) — credential-free list and
         // cached runtime status reads plus the operator-authenticated
         // install/trust/enable/disable/update/remove mutations.
+        // 152 -> 153: FLOW rail host card — GET /v1/host answers the load,
+        // memory and swap of the daemon's own box from /proc (null where
+        // there is no /proc), credential-free.
         assert_eq!(
             banner.len(),
-            152,
+            153,
             "route baseline changed; review the manifest"
         );
 

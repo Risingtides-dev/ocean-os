@@ -6,6 +6,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::{DateTime, Utc};
+
 use ocean_observatory::{
     EventEnvelope, EventPayload, ExecutionPhase, ObservatorySnapshot, Producer, SnapshotEdge,
     SnapshotNode, TruthProvenance,
@@ -22,6 +24,15 @@ pub struct WorkflowNode {
     pub truth: TruthProvenance,
     pub labels: Vec<String>,
     pub duration_millis: Option<u64>,
+    /// Model alias from the most recent tool start or reroute, when one was
+    /// observed live. A snapshot does not carry it.
+    pub model: Option<String>,
+    /// Tool that is running right now, from live `ToolStarted`/`ToolFinished`.
+    pub tool: Option<String>,
+    /// True between `PermissionWaiting` and `PermissionResolved`.
+    pub waiting_permission: bool,
+    pub started_at: Option<DateTime<Utc>>,
+    pub last_activity_at: Option<DateTime<Utc>>,
     pub x: f32,
     pub y: f32,
     pub z: f32,
@@ -38,6 +49,11 @@ impl WorkflowNode {
             truth: node.truth,
             labels: node.labels,
             duration_millis: node.duration_millis,
+            model: None,
+            tool: None,
+            waiting_permission: false,
+            started_at: parse_time(&node.started_at),
+            last_activity_at: parse_time(&node.last_activity_at),
             x,
             y,
             z,
@@ -193,6 +209,11 @@ impl WorkflowGraph {
                         truth: event.truth,
                         labels: labels.clone(),
                         duration_millis: None,
+                        model: None,
+                        tool: None,
+                        waiting_permission: false,
+                        started_at: parse_time(&event.occurred_at),
+                        last_activity_at: None,
                         x,
                         y,
                         z,
@@ -216,8 +237,49 @@ impl WorkflowGraph {
                 ) => {
                     self.nodes[index].phase = *phase;
                     self.nodes[index].duration_millis = Some(*duration_millis);
+                    self.nodes[index].tool = None;
+                    self.nodes[index].waiting_permission = false;
+                }
+                (
+                    EventPayload::ToolStarted {
+                        tool_name,
+                        model_alias,
+                    },
+                    Some(index),
+                ) => {
+                    let node = &mut self.nodes[index];
+                    node.tool = Some(tool_name.clone()).filter(|name| !name.trim().is_empty());
+                    if !model_alias.trim().is_empty() {
+                        node.model = Some(model_alias.clone());
+                    }
+                }
+                (EventPayload::ToolFinished { tool_name, .. }, Some(index)) => {
+                    let node = &mut self.nodes[index];
+                    if node.tool.as_deref() == Some(tool_name.as_str()) {
+                        node.tool = None;
+                    }
+                }
+                (EventPayload::PermissionWaiting { .. }, Some(index)) => {
+                    self.nodes[index].waiting_permission = true;
+                }
+                (EventPayload::PermissionResolved { .. }, Some(index)) => {
+                    self.nodes[index].waiting_permission = false;
+                }
+                (EventPayload::ModelRerouted { to_model, .. }, Some(index)) => {
+                    if !to_model.trim().is_empty() {
+                        self.nodes[index].model = Some(to_model.clone());
+                    }
                 }
                 _ => {}
+            }
+            if let Some(at) = parse_time(&event.occurred_at) {
+                if let Some(node) = self
+                    .nodes
+                    .iter_mut()
+                    .find(|node| node.execution_id == execution_id)
+                {
+                    node.last_activity_at = Some(at);
+                }
             }
 
             if let (Some(parent), Some(edge_id)) = (
@@ -365,6 +427,13 @@ pub enum ApplyEvent {
 
 /// Stable, bounded placement based only on immutable execution identity.
 /// Nodes never drift as siblings arrive; edges carry the topology.
+/// Observatory timestamps are RFC 3339; anything else is treated as unknown.
+fn parse_time(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|at| at.with_timezone(&Utc))
+}
+
 fn stable_position(id: &str) -> (f32, f32, f32) {
     fn fnv(seed: u64, bytes: &[u8]) -> u64 {
         bytes.iter().fold(seed, |hash, byte| {
@@ -463,6 +532,39 @@ mod tests {
                 to_phase: phase,
             },
         }
+    }
+
+    #[test]
+    fn live_tool_and_permission_events_update_the_readable_row_state() {
+        let mut graph = WorkflowGraph::default();
+        graph.replace_snapshot(snapshot(vec![node("a", ExecutionPhase::Running)]));
+        let mut started = phase_event(4, "boot", ExecutionPhase::Running);
+        started.occurred_at = "2026-12-11T04:00:05Z".into();
+        started.payload = EventPayload::ToolStarted {
+            tool_name: "bash".into(),
+            model_alias: "opus".into(),
+        };
+        graph.apply_event(started);
+        assert_eq!(graph.nodes[0].tool.as_deref(), Some("bash"));
+        assert_eq!(graph.nodes[0].model.as_deref(), Some("opus"));
+        assert!(graph.nodes[0].last_activity_at.is_some());
+
+        let mut waiting = phase_event(5, "boot", ExecutionPhase::Running);
+        waiting.payload = EventPayload::PermissionWaiting {
+            reason_code: "ask".into(),
+        };
+        graph.apply_event(waiting);
+        assert!(graph.nodes[0].waiting_permission);
+
+        let mut finished = phase_event(6, "boot", ExecutionPhase::Running);
+        finished.payload = EventPayload::ExecutionFinished {
+            phase: ExecutionPhase::Finished,
+            duration_millis: 1200,
+            error_classification: None,
+        };
+        graph.apply_event(finished);
+        assert_eq!(graph.nodes[0].tool, None);
+        assert!(!graph.nodes[0].waiting_permission);
     }
 
     #[test]

@@ -148,6 +148,23 @@
       "unset"
     ]
   },
+  "host": {
+    "route": "GET /v1/host",
+    "statuses": [200],
+    "response_fields": [
+      "available",
+      "cores",
+      "hostname",
+      "load1",
+      "load15",
+      "load5",
+      "mem_available_kb",
+      "mem_total_kb",
+      "ok",
+      "swap_free_kb",
+      "swap_total_kb"
+    ]
+  },
   "agent_turn": {
     "route": "POST /v1/agent/turns",
     "statuses": [202, 400, 409, 429, 503],

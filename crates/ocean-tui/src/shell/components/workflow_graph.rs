@@ -1,4 +1,6 @@
-//! Compact/expanded read-only renderer for Observatory execution topology.
+//! Read-only renderer for Observatory execution topology: readable text rows
+//! plus the host and factory cards in the compact rail, the spatial graph when
+//! expanded into the center.
 
 use std::collections::HashMap;
 
@@ -10,7 +12,7 @@ use ratatui::{
     symbols::Marker,
     widgets::{
         canvas::{Canvas, Context, Line as CanvasLine, Points},
-        Block,
+        Block, Paragraph,
     },
     Frame,
 };
@@ -19,6 +21,7 @@ use crate::shell::{
     action::{Action, Nav},
     component::Component,
     components::chat::sanitize_line,
+    flow_panel::{self, FactoryCounts, HostStatus},
     panel,
     spatial::{cell_aspect, Projection},
     theme,
@@ -38,6 +41,10 @@ pub struct WorkflowGraphComponent {
     /// True while drawn in the center; Enter from the compact rail sets this
     /// through the app rather than mutating layout from inside the component.
     pub expanded: bool,
+    /// Last sample of the daemon machine; `None` until the daemon answers.
+    pub host: Option<HostStatus>,
+    /// AgentsWorld counts; `None` hides the factory line.
+    pub factory: Option<FactoryCounts>,
 }
 
 impl WorkflowGraphComponent {
@@ -118,6 +125,22 @@ impl Component for WorkflowGraphComponent {
             Block::default().style(Style::default().bg(theme::BG_DARK)),
             body,
         );
+        if !self.expanded {
+            let rows = flow_panel::agent_rows(&self.graph.nodes, chrono::Utc::now());
+            let lines = flow_panel::lines(
+                &rows,
+                self.host.as_ref(),
+                self.factory,
+                body.width as usize,
+                body.height as usize,
+            );
+            frame.render_widget(
+                Paragraph::new(lines).style(Style::default().bg(theme::BG_DARK)),
+                body,
+            );
+            panel::footer(frame, area, "enter graph · f files");
+            return;
+        }
         if self.graph.nodes.is_empty() {
             panel::footer(frame, area, "waiting for execution");
             return;
@@ -210,15 +233,7 @@ impl Component for WorkflowGraphComponent {
                 }
             });
         frame.render_widget(canvas, body);
-        panel::footer(
-            frame,
-            area,
-            if self.expanded {
-                "arrows select · hjkl orbit · 0 reset"
-            } else {
-                "enter expand · f files"
-            },
-        );
+        panel::footer(frame, area, "arrows select · hjkl orbit · 0 reset");
     }
 }
 

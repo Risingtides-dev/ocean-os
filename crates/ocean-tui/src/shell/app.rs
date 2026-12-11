@@ -1012,6 +1012,7 @@ impl App {
                 .spawn_global_event_stream(self.actions_tx.clone());
             self.client
                 .spawn_observatory_stream(self.actions_tx.clone());
+            self.client.spawn_flow_status_poll(self.actions_tx.clone());
         }
 
         // Render-on-demand: draw INSTANTLY in response to input (buttery scroll/
@@ -1951,6 +1952,12 @@ impl App {
             }
             Action::ObservatoryDisconnected => {
                 self.workflow_graph.graph.mark_disconnected();
+            }
+            Action::FlowHost(host) => {
+                self.workflow_graph.host = host.as_deref().cloned();
+            }
+            Action::FlowFactory(factory) => {
+                self.workflow_graph.factory = *factory;
             }
             Action::ExpandWorkflowGraph => {
                 // The expanded graph owns the center; restore Files in the
@@ -7307,6 +7314,74 @@ mod tests {
         assert!(app.show_tree);
         assert!(app.right_rail_mode == RightRailMode::Files);
         assert_eq!(app.workflow_graph.graph.active_count(), 1);
+    }
+
+    fn flow_host() -> crate::shell::flow_panel::HostStatus {
+        crate::shell::flow_panel::HostStatus {
+            available: true,
+            hostname: Some("daemon-box".into()),
+            cores: Some(4),
+            load1: Some(19.92),
+            mem_total_kb: Some(7_900_000),
+            mem_available_kb: Some(3_100_000),
+            swap_total_kb: Some(4_194_304),
+            swap_free_kb: Some(3_145_728),
+        }
+    }
+
+    #[test]
+    fn flow_rail_lists_executions_as_readable_rows_with_the_host_card() {
+        let mut app = offline_app();
+        app.dispatch(Action::ObservatorySnapshot(Box::new(observatory_snapshot(
+            ocean_observatory::ExecutionPhase::Running,
+        ))));
+        app.dispatch(Action::FlowHost(Some(Box::new(flow_host()))));
+        app.dispatch(Action::FlowFactory(Some(
+            crate::shell::flow_panel::FactoryCounts {
+                working: 16,
+                ci_wait: 56,
+                queued: 44,
+                needs_you: 8,
+            },
+        )));
+        assert!(app.right_rail_mode == RightRailMode::Workflow);
+
+        let rendered = render_app_to_string(&mut app, 140, 40);
+        assert!(rendered.contains("AGENTS"), "{rendered}");
+        assert!(rendered.contains("● implement workflow"), "{rendered}");
+        assert!(rendered.contains("working"), "{rendered}");
+        assert!(rendered.contains("HOST daemon-box"), "{rendered}");
+        assert!(rendered.contains("load 19.9/4"), "{rendered}");
+        assert!(rendered.contains("mem 4.6/7.5G"), "{rendered}");
+        assert!(rendered.contains("FACTORY"), "{rendered}");
+        assert!(
+            rendered.contains("16w 56ci 44q 8you") || rendered.contains("16 work"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("enter graph"), "{rendered}");
+    }
+
+    #[test]
+    fn empty_flow_rail_shows_the_host_and_hides_an_unreachable_factory() {
+        let mut app = offline_app();
+        app.dispatch(Action::ObservatorySnapshot(Box::new(observatory_snapshot(
+            ocean_observatory::ExecutionPhase::Running,
+        ))));
+        app.dispatch(Action::ObservatorySnapshot(Box::new(
+            ocean_observatory::ObservatorySnapshot {
+                nodes: Vec::new(),
+                ..observatory_snapshot(ocean_observatory::ExecutionPhase::Finished)
+            },
+        )));
+        app.dispatch(Action::FlowHost(Some(Box::new(flow_host()))));
+        app.dispatch(Action::FlowFactory(None));
+        assert!(app.right_rail_mode == RightRailMode::Workflow);
+
+        let rendered = render_app_to_string(&mut app, 140, 40);
+        assert!(rendered.contains("none running"), "{rendered}");
+        assert!(rendered.contains("load 19.9/4"), "{rendered}");
+        assert!(!rendered.contains("waiting for execution"), "{rendered}");
+        assert!(!rendered.contains("FACTORY"), "{rendered}");
     }
 
     #[test]
