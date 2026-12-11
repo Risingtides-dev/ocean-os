@@ -11681,3 +11681,11 @@ area:      [writing]
 
 Observatory docs-truth pass (FQ-013): closed the stale "open" claims left behind after the Gate 1 G1–G5 repair wave landed 2026-09-25 with delta review PASS (PR #486, #487) and the §4.3 WAL checkpoint landed (PR #500). Task 9 review doc: dated Status note on the verdict summary plus §4.3 closure pointers at F10, the hardening-wave open list, and the F10 partial bullet. Observatory architecture doc Status line now records Gate 0 accepted, Gate 1 landed, renderer gate open. Root AGENTS.md, docs/AGENTS.md, and the docs README index now state the repairs landed and passed, keeping renderer work governed by the accepted Gate 0 decisions and Gate 1 manifest. Historical text retained; edits are dated status pointers. cargo xtask docs-check, git diff --check, and node scripts/check-ledger.mjs pass.
 _________________________________________________________________________________ 17:20 factory/fq-013-r1716
+time:      [22:31] [10-12-26]
+agent:     [ocean], [deepseek-v4-pro]
+worktree:  feat/local-inference-provider
+type:      [feature-request]: Keyless local inference provider (tailnet Ollama)
+area:      [backend]
+
+Added ProviderId::Local, a keyless OpenAI-compatible provider for local inference (Ollama or any `/v1` server, e.g. a Mac Studio on the Tailscale mesh). Routed via `OCEAN_PROVIDER=local` (alias `ollama`/`local-openai`); base URL resolves a non-empty `OCEAN_LOCAL_BASE_URL` first, else the localhost Ollama default (`http://127.0.0.1:11434/v1`). Keyless (`requires_credential: false`, empty `credential_env_names`) so readiness is never gated on a missing API key; Ollama tags pass through verbatim with no compile-time catalogue, matching how the picker omits keyless `fake`/`openai-compatible`. Wired into ocean-agent's OpenAI-compatible arm; three new ocean-providers tests cover tailnet routing, localhost default + alias, and keyless readiness. Live smoke test against the Mac Studio over Tailscale returned a correct completion.
+_________________________________________________________________________________ 22:31 feat/local-inference-provider
