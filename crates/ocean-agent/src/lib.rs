@@ -2434,7 +2434,7 @@ impl AgentRuntime {
         }
         let mut cfg = AgentConfig::new(snapshot.model.clone(), system_prompt)
             .with_tools(tools)
-            .with_max_turns(req.max_turns.unwrap_or(32))
+            .with_max_turns(req.max_turns.unwrap_or_else(max_turns_from_env))
             .with_turn_timeout_secs(turn_timeout_secs_from_env())
             .with_permission(permission)
             // Stamp the session onto every runtime AgentEvent so the daemon SSE
@@ -2814,6 +2814,30 @@ fn turn_timeout_secs_from_env() -> Option<u32> {
         .ok()
         .and_then(|raw| raw.trim().parse::<u32>().ok())
         .filter(|secs| *secs > 0)
+}
+
+/// Model rounds allowed in one turn when neither the request nor the
+/// environment sets a limit.
+///
+/// A round is one model reply plus the tool calls it asks for. The old limit
+/// of 32 cut long agentic turns off mid-task with "I stopped after reaching
+/// the tool-call limit".
+const DEFAULT_MAX_TURNS: u32 = 200;
+
+/// Rounds-per-turn limit from the environment.
+///
+/// Reads `OCEAN_MAX_TURNS`. A valid positive integer wins; an unset, empty,
+/// unparseable or `0` value falls back to [`DEFAULT_MAX_TURNS`], so a stray
+/// value can never leave a turn with no rounds at all. A `max_turns` on the
+/// request itself still takes precedence over both.
+fn max_turns_from_env() -> u32 {
+    parse_max_turns(std::env::var("OCEAN_MAX_TURNS").ok().as_deref())
+}
+
+fn parse_max_turns(raw: Option<&str>) -> u32 {
+    raw.and_then(|value| value.trim().parse::<u32>().ok())
+        .filter(|rounds| *rounds > 0)
+        .unwrap_or(DEFAULT_MAX_TURNS)
 }
 
 #[derive(Clone, Debug)]
@@ -4198,6 +4222,26 @@ mod turn_channel_queue_measurements;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn max_turns_uses_the_default_when_unset_or_invalid() {
+        for raw in [
+            None,
+            Some(""),
+            Some("  "),
+            Some("0"),
+            Some("-4"),
+            Some("lots"),
+        ] {
+            assert_eq!(parse_max_turns(raw), DEFAULT_MAX_TURNS, "raw={raw:?}");
+        }
+    }
+
+    #[test]
+    fn max_turns_honours_a_positive_override() {
+        assert_eq!(parse_max_turns(Some("64")), 64);
+        assert_eq!(parse_max_turns(Some(" 500 ")), 500);
+    }
 
     struct NamedTool(&'static str);
     #[async_trait]
